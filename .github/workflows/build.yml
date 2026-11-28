@@ -31,7 +31,7 @@ jobs:
       - name: Set up Android SDK, NDK & CMake
         uses: android-actions/setup-android@v4
         with:
-          packages: platforms;android-34 ndk;26.3.11579264 cmake;3.22.1
+          packages: platforms;android-34 build-tools;35.0.0 ndk;26.3.11579264 cmake;3.22.1
 
       - name: Download Snes9x2010 Libretro cores
         run: |
@@ -53,6 +53,8 @@ jobs:
              "$APP_DIR/src/main/jniLibs/armeabi-v7a/libsnes9x2010_libretro_android.so"
 
       - name: Configure upgradeable signing & versionCode
+        env:
+          KEYSTORE_SOURCE_PASSWORD: ${{ secrets.SNESEX_KEYSTORE_PASSWORD }}
         run: |
           PROJECT_DIR=$(dirname "$(find extracted_src -name "settings.gradle*" | head -n 1)")
           GRADLE_KTS="$PROJECT_DIR/app/build.gradle.kts"
@@ -66,7 +68,7 @@ jobs:
           if [ ! -f "snesex-release.keystore" ]; then
             keytool -genkeypair -v -keystore snesex-release.keystore \
               -alias snesex -keyalg RSA -keysize 2048 -validity 10000 \
-              -storepass snesex123 -keypass snesex123 \
+              -storepass "$KEYSTORE_SOURCE_PASSWORD" -keypass "$KEYSTORE_SOURCE_PASSWORD" \
               -dname "CN=SNESEX, OU=Dev, O=SNESEX, L=Sibu, S=Sarawak, C=MY"
             git config user.name "github-actions[bot]"
             git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -78,7 +80,7 @@ jobs:
           rm -f "$HOME/.android/debug.keystore"
           keytool -importkeystore -noprompt \
             -srckeystore snesex-release.keystore -srcstoretype PKCS12 \
-            -srcstorepass snesex123 -srcalias snesex \
+            -srcstorepass "$KEYSTORE_SOURCE_PASSWORD" -srcalias snesex \
             -destkeystore "$HOME/.android/debug.keystore" -deststoretype JKS \
             -deststorepass android -destkeypass android -destalias androiddebugkey
           keytool -list -keystore "$HOME/.android/debug.keystore" \
@@ -97,11 +99,23 @@ jobs:
             gradle assembleDebug
           fi
 
-      - name: Stage APK artifact
+      - name: Sign final APK with persistent certificate
+        env:
+          KEYSTORE_PASSWORD: android
         run: |
+          set -euo pipefail
           APK_PATH=$(find extracted_src -path "*/build/outputs/apk/debug/*.apk" | head -n 1)
+          test -n "$APK_PATH"
           APK_NAME="SNES-EX-1.0.${{ github.run_number }}.apk"
-          cp "$APK_PATH" "$APK_NAME"
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          "$BUILD_TOOLS/zipalign" -f -p 4 "$APK_PATH" /tmp/snesex-aligned.apk
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks "$HOME/.android/debug.keystore" \
+            --ks-key-alias androiddebugkey \
+            --ks-pass env:KEYSTORE_PASSWORD \
+            --key-pass env:KEYSTORE_PASSWORD \
+            --out "$APK_NAME" /tmp/snesex-aligned.apk
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK_NAME"
 
       - name: Upload Build Artifact
         uses: actions/upload-artifact@v4
