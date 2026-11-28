@@ -76,12 +76,13 @@ jobs:
           fi
           cp snesex-release.keystore "$HOME/.android/debug.keystore"
           keytool -changealias -keystore "$HOME/.android/debug.keystore" \
-            -alias snesex -destalias androiddebugkey -storepass snesex123 || true
+            -alias snesex -destalias androiddebugkey -storepass snesex123
           keytool -storepasswd -keystore "$HOME/.android/debug.keystore" \
-            -storepass snesex123 -new android || true
+            -storepass snesex123 -new android
           keytool -keypasswd -keystore "$HOME/.android/debug.keystore" \
-            -alias androiddebugkey -storepass android -keypass snesex123 -new android || true
-
+            -alias androiddebugkey -storepass android -keypass snesex123 -new android
+          keytool -list -keystore "$HOME/.android/debug.keystore" \
+            -alias androiddebugkey -storepass android -keypass android
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
