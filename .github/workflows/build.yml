@@ -18,9 +18,6 @@ jobs:
           rm -rf extracted_src
           mkdir -p extracted_src
           unzip -o -q snesEX.zip -d extracted_src
-          if [ ! -d "extracted_src/snesEX" ]; then
-            mv extracted_src/* extracted_src/snesEX/ 2>/dev/null || true
-          fi
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -35,7 +32,8 @@ jobs:
 
       - name: Download Snes9x2010 Libretro cores
         run: |
-          APP_DIR="extracted_src/snesEX/app"
+          PROJECT_DIR=$(dirname "$(find extracted_src -name "settings.gradle*" | head -n 1)")
+          APP_DIR="$PROJECT_DIR/app"
           mkdir -p "$APP_DIR/src/main/jniLibs/arm64-v8a"
           mkdir -p "$APP_DIR/src/main/jniLibs/armeabi-v7a"
 
@@ -49,7 +47,8 @@ jobs:
 
       - name: Fix BaseVariantOutputImpl in app/build.gradle.kts
         run: |
-          GRADLE_KTS="extracted_src/snesEX/app/build.gradle.kts"
+          PROJECT_DIR=$(dirname "$(find extracted_src -name "settings.gradle*" | head -n 1)")
+          GRADLE_KTS="$PROJECT_DIR/app/build.gradle.kts"
           if [ -f "$GRADLE_KTS" ]; then
             sed -i 's/com\.android\.build\.gradle\.api\.BaseVariantOutputImpl/com.android.build.gradle.internal.api.BaseVariantOutputImpl/g' "$GRADLE_KTS"
           fi
@@ -59,14 +58,18 @@ jobs:
 
       - name: Build SNES-EX Debug APK
         run: |
-          PROJECT_DIR="extracted_src/snesEX"
+          PROJECT_DIR=$(dirname "$(find extracted_src -name "settings.gradle*" | head -n 1)")
           cd "$PROJECT_DIR"
-          chmod +x ./gradlew
-          ./gradlew assembleDebug
+          if [ -f "./gradlew" ]; then
+            chmod +x ./gradlew
+            ./gradlew assembleDebug
+          else
+            gradle assembleDebug
+          fi
 
       - name: Package APK & upload artifact
         run: |
-          APK_PATH=$(find extracted_src/snesEX/app/build/outputs/apk/debug -name "*.apk" | head -n 1)
+          APK_PATH=$(find extracted_src -path "*/build/outputs/apk/debug/*.apk" | head -n 1)
           APK_NAME="SNES-EX-1.0.${{ github.run_number }}.apk"
           cp "$APK_PATH" "$APK_NAME"
           zip -j snesEX.zip "$APK_NAME"
