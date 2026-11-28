@@ -111,20 +111,20 @@ jobs:
           PROJECT_DIR="${{ steps.extract.outputs.project_dir }}"
           BUILD_NUM="${{ steps.version.outputs.build_num }}"
           VERSION_NAME="${{ steps.version.outputs.version_name }}"
-          cd "$PROJECT_DIR"
+          ABS_PROJECT_DIR="$GITHUB_WORKSPACE/$PROJECT_DIR"
 
-          gradle --project-dir "$PROJECT_DIR" clean assembleDebug \
+          gradle --project-dir "$ABS_PROJECT_DIR" clean assembleDebug \
             -PVERSION_CODE="${BUILD_NUM}" \
             -PVERSION_NAME="${VERSION_NAME}" \
             --info
 
-          APK_PATH="$(find . -path '*/build/outputs/apk/debug/*.apk' -type f | head -n 1)"
+          APK_PATH="$(find "$ABS_PROJECT_DIR" -path '*/build/outputs/apk/debug/*.apk' -type f | head -n 1)"
           if [ -z "$APK_PATH" ]; then
             echo "Error: Debug APK was not generated."
             exit 1
           fi
 
-          echo "apk_path=$PROJECT_DIR/${APK_PATH#./}" >> "$GITHUB_OUTPUT"
+          echo "apk_path=$APK_PATH" >> "$GITHUB_OUTPUT"
 
       - name: Package snesEX.zip with renamed APK
         shell: bash
