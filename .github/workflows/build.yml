@@ -46,14 +46,29 @@ jobs:
           mkdir -p extracted_src
           unzip -q "$ZIP_FILE" -d extracted_src
 
-          GRADLE_FILE="$(find extracted_src -maxdepth 5 \( -name 'build.gradle' -o -name 'build.gradle.kts' \) -exec grep -l 'com.android.application' {} + | head -n 1)"
-          if [ -z "$GRADLE_FILE" ]; then
-            echo "Error: Could not find Android application build.gradle(.kts)"
-            exit 1
+          SETTINGS_FILE="$(find extracted_src -maxdepth 5 \( -name 'settings.gradle' -o -name 'settings.gradle.kts' \) | head -n 1)"
+          if [ -n "$SETTINGS_FILE" ]; then
+            PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
+          else
+            GRADLE_FILE="$(find extracted_src -maxdepth 5 \( -name 'build.gradle' -o -name 'build.gradle.kts' \) -exec grep -l 'com.android.application' {} + | head -n 1)"
+            if [ -z "$GRADLE_FILE" ]; then
+              echo "Error: Could not find Android application build.gradle(.kts)"
+              exit 1
+            fi
+            APP_DIR="$(dirname "$GRADLE_FILE")"
+            PROJECT_DIR="$(dirname "$APP_DIR")"
           fi
 
-          APP_DIR="$(dirname "$GRADLE_FILE")"
-          PROJECT_DIR="$(dirname "$APP_DIR")"
+          if [ -d "$PROJECT_DIR/app" ]; then
+            APP_DIR="$PROJECT_DIR/app"
+          else
+            APP_DIR="$(find "$PROJECT_DIR" -maxdepth 3 \( -name 'build.gradle' -o -name 'build.gradle.kts' \) -exec grep -l 'com.android.application' {} + | head -n 1 | xargs dirname)"
+          fi
+
+          if [ ! -f "$PROJECT_DIR/settings.gradle.kts" ] && [ ! -f "$PROJECT_DIR/settings.gradle" ]; then
+            printf 'rootProject.name = "snesEX"\ninclude(":app")\n' > "$PROJECT_DIR/settings.gradle.kts"
+          fi
+
           echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
           echo "app_dir=$APP_DIR" >> "$GITHUB_OUTPUT"
 
@@ -98,7 +113,7 @@ jobs:
           VERSION_NAME="${{ steps.version.outputs.version_name }}"
           cd "$PROJECT_DIR"
 
-          gradle clean assembleDebug \
+          gradle --project-dir "$PROJECT_DIR" clean assembleDebug \
             -PVERSION_CODE="${BUILD_NUM}" \
             -PVERSION_NAME="${VERSION_NAME}" \
             --info
