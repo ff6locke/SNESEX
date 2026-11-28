@@ -1,0 +1,129 @@
+name: Build Clean SNES-EX Emulator APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      zip_path:
+        description: "Path to the source zip archive in the repository"
+        required: true
+        default: "snesEX.zip"
+        type: string
+  push:
+    paths:
+      - "snesEX.zip"
+      - ".github/workflows/build-apk.yml"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Compute build number and versionName
+        id: version
+        shell: bash
+        run: |
+          BUILD_NUM="${{ github.run_number }}"
+          VERSION_NAME="1.0.${BUILD_NUM}"
+          APK_BASE="SNES-EX-${VERSION_NAME}"
+          echo "build_num=${BUILD_NUM}" >> "$GITHUB_OUTPUT"
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "apk_base=${APK_BASE}" >> "$GITHUB_OUTPUT"
+
+      - name: Clean workspace and extract fresh source zip
+        id: extract
+        shell: bash
+        run: |
+          ZIP_FILE="${{ inputs.zip_path || 'snesEX.zip' }}"
+          if [ ! -f "$ZIP_FILE" ]; then
+            echo "Error: Zip file not found at '$ZIP_FILE'"
+            exit 1
+          fi
+
+          rm -rf extracted_src dist
+          mkdir -p extracted_src
+          unzip -q "$ZIP_FILE" -d extracted_src
+
+          GRADLE_FILE="$(find extracted_src -maxdepth 5 \( -name 'build.gradle' -o -name 'build.gradle.kts' \) -exec grep -l 'com.android.application' {} + | head -n 1)"
+          if [ -z "$GRADLE_FILE" ]; then
+            echo "Error: Could not find Android application build.gradle(.kts)"
+            exit 1
+          fi
+
+          APP_DIR="$(dirname "$GRADLE_FILE")"
+          PROJECT_DIR="$(dirname "$APP_DIR")"
+          echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+          echo "app_dir=$APP_DIR" >> "$GITHUB_OUTPUT"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: "17"
+          distribution: "temurin"
+
+      - name: Set up Android SDK & NDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install NDK & CMake
+        run: |
+          sdkmanager "ndk;26.3.11579264" "cmake;3.22.1"
+
+      - name: Fetch Snes9x2010 Libretro Android Cores
+        shell: bash
+        run: |
+          APP_DIR="${{ steps.extract.outputs.app_dir }}"
+          rm -rf "$APP_DIR/src/main/jniLibs"
+          mkdir -p "$APP_DIR/src/main/jniLibs/arm64-v8a"
+          mkdir -p "$APP_DIR/src/main/jniLibs/armeabi-v7a"
+
+          curl -fL "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/snes9x2010_libretro_android.so.zip" -o /tmp/snes9x_arm64.zip
+          unzip -o /tmp/snes9x_arm64.zip -d "$APP_DIR/src/main/jniLibs/arm64-v8a/"
+          mv "$APP_DIR/src/main/jniLibs/arm64-v8a/"*.so "$APP_DIR/src/main/jniLibs/arm64-v8a/libsnes9x2010_libretro_android.so"
+
+          curl -fL "https://buildbot.libretro.com/nightly/android/latest/armeabi-v7a/snes9x2010_libretro_android.so.zip" -o /tmp/snes9x_armv7.zip
+          unzip -o /tmp/snes9x_armv7.zip -d "$APP_DIR/src/main/jniLibs/armeabi-v7a/"
+          mv "$APP_DIR/src/main/jniLibs/armeabi-v7a/"*.so "$APP_DIR/src/main/jniLibs/armeabi-v7a/libsnes9x2010_libretro_android.so"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Build upgradeable debug APK
+        id: build_apk
+        shell: bash
+        run: |
+          PROJECT_DIR="${{ steps.extract.outputs.project_dir }}"
+          BUILD_NUM="${{ steps.version.outputs.build_num }}"
+          VERSION_NAME="${{ steps.version.outputs.version_name }}"
+          cd "$PROJECT_DIR"
+
+          gradle clean assembleDebug \
+            -PVERSION_CODE="${BUILD_NUM}" \
+            -PVERSION_NAME="${VERSION_NAME}" \
+            --stacktrace
+
+          APK_PATH="$(find . -path '*/build/outputs/apk/debug/*.apk' -type f | head -n 1)"
+          if [ -z "$APK_PATH" ]; then
+            echo "Error: Debug APK was not generated."
+            exit 1
+          fi
+
+          echo "apk_path=$PROJECT_DIR/${APK_PATH#./}" >> "$GITHUB_OUTPUT"
+
+      - name: Package snesEX.zip with renamed APK
+        shell: bash
+        run: |
+          APK_BASE="${{ steps.version.outputs.apk_base }}"
+          mkdir -p dist
+          cp "${{ steps.build_apk.outputs.apk_path }}" "dist/${APK_BASE}.apk"
+          zip -j dist/snesEX.zip "dist/${APK_BASE}.apk"
+
+      - name: Upload snesEX.zip artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: snesEX-${{ steps.version.outputs.version_name }}
+          path: dist/snesEX.zip
+          if-no-files-found: error
