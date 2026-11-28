@@ -64,11 +64,9 @@ jobs:
           distribution: "temurin"
 
       - name: Set up Android SDK & NDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install NDK & CMake
-        run: |
-          sdkmanager "ndk;26.3.11579264" "cmake;3.22.1"
+        uses: android-actions/setup-android@v4
+        with:
+          packages: "platform-tools build-tools;34.0.0 platforms;android-34 ndk;26.3.11579264 cmake;3.22.1"
 
       - name: Fetch Snes9x2010 Libretro Android Cores
         shell: bash
