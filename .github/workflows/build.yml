@@ -11,7 +11,7 @@ on:
   push:
     paths:
       - "snesEX.zip"
-      - ".github/workflows/build-apk.yml"
+      - ".github/workflows/build.yml"
 
 jobs:
   build:
@@ -28,8 +28,7 @@ jobs:
           BUILD_NUM="${{ github.run_number }}"
           VERSION_NAME="1.0.${BUILD_NUM}"
           APK_BASE="SNES-EX-${VERSION_NAME}"
-          echo "build_num=$
-{BUILD_NUM}" >> "$GITHUB_OUTPUT"
+          echo "build_num=${BUILD_NUM}" >> "$GITHUB_OUTPUT"
           echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
           echo "apk_base=${APK_BASE}" >> "$GITHUB_OUTPUT"
 
@@ -64,8 +63,7 @@ jobs:
           java-version: "17"
           distribution: "temurin"
 
-      - name: Set up Android SDK & 
-NDK
+      - name: Set up Android SDK & NDK
         uses: android-actions/setup-android@v3
 
       - name: Install NDK & CMake
@@ -84,16 +82,14 @@ NDK
           unzip -o /tmp/snes9x_arm64.zip -d "$APP_DIR/src/main/jniLibs/arm64-v8a/"
           mv "$APP_DIR/src/main/jniLibs/arm64-v8a/"*.so "$APP_DIR/src/main/jniLibs/arm64-v8a/libsnes9x2010_libretro_android.so"
 
-          curl -fL 
-"https://buildbot.libretro.com/nightly/android/latest/armeabi-v7a/snes9x2010_libretro_android.so.zip" -o /tmp/snes9x_armv7.zip
+          curl -fL "https://buildbot.libretro.com/nightly/android/latest/armeabi-v7a/snes9x2010_libretro_android.so.zip" -o /tmp/snes9x_armv7.zip
           unzip -o /tmp/snes9x_armv7.zip -d "$APP_DIR/src/main/jniLibs/armeabi-v7a/"
           mv "$APP_DIR/src/main/jniLibs/armeabi-v7a/"*.so "$APP_DIR/src/main/jniLibs/armeabi-v7a/libsnes9x2010_libretro_android.so"
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: 
-"8.7"
+          gradle-version: "8.7"
 
       - name: Build upgradeable debug APK
         id: build_apk
@@ -106,8 +102,7 @@ NDK
 
           gradle clean assembleDebug \
             -PVERSION_CODE="${BUILD_NUM}" \
-            
--PVERSION_NAME="${VERSION_NAME}" \
+            -PVERSION_NAME="${VERSION_NAME}" \
             --stacktrace
 
           APK_PATH="$(find . -path '*/build/outputs/apk/debug/*.apk' -type f | head -n 1)"
@@ -119,8 +114,7 @@ NDK
           echo "apk_path=$PROJECT_DIR/${APK_PATH#./}" >> "$GITHUB_OUTPUT"
 
       - name: Package snesEX.zip with renamed APK
-        shell: 
-bash
+        shell: bash
         run: |
           APK_BASE="${{ steps.version.outputs.apk_base }}"
           mkdir -p dist
