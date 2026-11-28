@@ -52,7 +52,7 @@ jobs:
             "build-tools;34.0.0" \
             "ndk;26.3.11579264"
 
-      - name: Bump versionCode and build release APK
+      - name: Bump versionCode and versionName, then build release APK
         run: |
           PROJECT_DIR="workdir/snesEX"
           if [ ! -d "$PROJECT_DIR" ]; then
@@ -61,6 +61,7 @@ jobs:
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
           sed -i "s/versionCode = [0-9]*/versionCode = ${GITHUB_RUN_NUMBER}/g" "$PROJECT_DIR/app/build.gradle.kts"
+          sed -i "s/versionName = \"[^\"]*\"/versionName = \"1.0.${GITHUB_RUN_NUMBER}\"/g" "$PROJECT_DIR/app/build.gradle.kts"
           cd "$PROJECT_DIR"
           gradle assembleRelease --no-daemon
 
