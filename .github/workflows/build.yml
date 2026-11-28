@@ -1,12 +1,12 @@
 name: Build Clean SNES-EX Emulator APK
 
-permissions:
-  contents: write
-
 on:
-  push:
-    branches: [ main, master ]
   workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - 'snesEX.zip'
+      - '.github/workflows/build.yml'
 
 jobs:
   build:
@@ -16,109 +16,69 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Clean workspace & extract snesEX.zip
+      - name: Extract snesEX.zip
         run: |
-          rm -rf extracted_src
-          mkdir -p extracted_src
-          unzip -o -q snesEX.zip -d extracted_src
+          test -f snesEX.zip
+          unzip -o snesEX.zip -d workdir
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
+          distribution: temurin
           java-version: '17'
-          distribution: 'temurin'
 
-      - name: Set up Android SDK, NDK & CMake
-        uses: android-actions/setup-android@v4
-        with:
-          packages: platforms;android-34 build-tools;35.0.0 ndk;26.3.11579264 cmake;3.22.1
+      - name: Set up Android SDK & NDK
+        uses: android-actions/setup-android@v3
 
-      - name: Download Snes9x2010 Libretro cores
+      - name: Bump versionCode and build release APK
         run: |
-          PROJECT_DIR=$(dirname "$(find extracted_src -name "settings.gradle*" | head -n 1)")
-          APP_DIR="$PROJECT_DIR/app"
-          mkdir -p "$APP_DIR/src/main/jniLibs/arm64-v8a"
-          mkdir -p "$APP_DIR/src/main/jniLibs/armeabi-v7a"
-
-          curl -sSL -o /tmp/snes9x_arm64.zip \
-            "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/snes9x2010_libretro_android.so.zip"
-          unzip -o -q /tmp/snes9x_arm64.zip -d "$APP_DIR/src/main/jniLibs/arm64-v8a/"
-          cp "$APP_DIR/src/main/jniLibs/arm64-v8a/snes9x2010_libretro_android.so" \
-             "$APP_DIR/src/main/jniLibs/arm64-v8a/libsnes9x2010_libretro_android.so"
-
-          curl -sSL -o /tmp/snes9x_armv7.zip \
-            "https://buildbot.libretro.com/nightly/android/latest/armeabi-v7a/snes9x2010_libretro_android.so.zip"
-          unzip -o -q /tmp/snes9x_armv7.zip -d "$APP_DIR/src/main/jniLibs/armeabi-v7a/"
-          cp "$APP_DIR/src/main/jniLibs/armeabi-v7a/snes9x2010_libretro_android.so" \
-             "$APP_DIR/src/main/jniLibs/armeabi-v7a/libsnes9x2010_libretro_android.so"
-
-      - name: Configure upgradeable signing & versionCode
-        env:
-          KEYSTORE_SOURCE_PASSWORD: ${{ secrets.SNESEX_KEYSTORE_PASSWORD }}
-        run: |
-          PROJECT_DIR=$(dirname "$(find extracted_src -name "settings.gradle*" | head -n 1)")
-          GRADLE_KTS="$PROJECT_DIR/app/build.gradle.kts"
-          if [ -f "$GRADLE_KTS" ]; then
-            sed -i 's/com\.android\.build\.gradle\.api\.BaseVariantOutputImpl/com.android.build.gradle.internal.api.BaseVariantOutputImpl/g' "$GRADLE_KTS"
-            sed -i -E 's/versionCode[[:space:]]*=[[:space:]]*[0-9]+/versionCode = ${{ github.run_number }}/g' "$GRADLE_KTS"
-            sed -i -E 's/versionName[[:space:]]*=[[:space:]]*"[^"]*"/versionName = "1.0.${{ github.run_number }}"/g' "$GRADLE_KTS"
+          PROJECT_DIR="workdir/snesEX"
+          if [ ! -d "$PROJECT_DIR" ]; then
+            PROJECT_DIR="workdir"
           fi
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-          mkdir -p "$HOME/.android"
-          if [ ! -f "snesex-release.keystore" ]; then
-            keytool -genkeypair -v -keystore snesex-release.keystore \
-              -alias snesex -keyalg RSA -keysize 2048 -validity 10000 \
-              -storepass "$KEYSTORE_SOURCE_PASSWORD" -keypass "$KEYSTORE_SOURCE_PASSWORD" \
-              -dname "CN=SNESEX, OU=Dev, O=SNESEX, L=Sibu, S=Sarawak, C=MY"
-            git config user.name "github-actions[bot]"
-            git config user.email "github-actions[bot]@users.noreply.github.com"
-            git add snesex-release.keystore
-            git commit -m "Add persistent snesex-release.keystore" || true
-            git push
-          fi
-          # Convert the repository keystore to the standard Android debug-key format (JKS).
-          rm -f "$HOME/.android/debug.keystore"
-          keytool -importkeystore -noprompt \
-            -srckeystore snesex-release.keystore -srcstoretype PKCS12 \
-            -srcstorepass "$KEYSTORE_SOURCE_PASSWORD" -srcalias snesex \
-            -destkeystore "$HOME/.android/debug.keystore" -deststoretype JKS \
-            -deststorepass android -destkeypass android -destalias androiddebugkey
-          keytool -list -keystore "$HOME/.android/debug.keystore" \
-            -storetype JKS -alias androiddebugkey -storepass android -keypass android
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Build SNES-EX Upgradeable Debug APK
-        run: |
-          PROJECT_DIR=$(dirname "$(find extracted_src -name "settings.gradle*" | head -n 1)")
+          sed -i "s/versionCode = [0-9]*/versionCode = ${GITHUB_RUN_NUMBER}/g" "$PROJECT_DIR/app/build.gradle.kts"
           cd "$PROJECT_DIR"
-          if [ -f "./gradlew" ]; then
-            chmod +x ./gradlew
-            ./gradlew assembleDebug
-          else
-            gradle assembleDebug
-          fi
+          gradle assembleRelease --no-daemon
 
-      - name: Sign final APK with persistent certificate
+      - name: Decode and verify signing keystore
         env:
-          KEYSTORE_PASSWORD: android
+          KS_B64: ${{ secrets.KEYSTORE_BASE64 }}
+          KS_STORE_PASS: ${{ secrets.KEYSTORE_STORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
-          set -euo pipefail
-          APK_PATH=$(find extracted_src -path "*/build/outputs/apk/debug/*.apk" | head -n 1)
-          test -n "$APK_PATH"
-          APK_NAME="SNES-EX-1.0.${{ github.run_number }}.apk"
-          BUILD_TOOLS="$ANDROID_HOME/build-tools/35.0.0"
-          "$BUILD_TOOLS/zipalign" -f -p 4 "$APK_PATH" /tmp/snesex-aligned.apk
-          "$BUILD_TOOLS/apksigner" sign \
-            --ks "$HOME/.android/debug.keystore" \
-            --ks-key-alias androiddebugkey \
-            --ks-pass env:KEYSTORE_PASSWORD \
-            --key-pass env:KEYSTORE_PASSWORD \
-            --out "$APK_NAME" /tmp/snesex-aligned.apk
-          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK_NAME"
+          test -n "$KS_B64"
+          printf '%s' "$KS_B64" | tr -d '[:space:]' | base64 -d > release.keystore
+          test -s release.keystore
+          keytool -list -keystore release.keystore -alias "$KS_ALIAS" -storepass "$KS_STORE_PASS" > /dev/null
 
-      - name: Upload Build Artifact
+      - name: Zipalign, sign, and verify APK
+        env:
+          KS_STORE_PASS: ${{ secrets.KEYSTORE_STORE_PASSWORD }}
+          KS_KEY_PASS: ${{ secrets.KEYSTORE_KEY_PASSWORD }}
+          KS_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          BUILD_TOOLS=$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)
+          RAW_APK=$(find "${{ env.PROJECT_DIR }}/app/build/outputs/apk/release" -name "*.apk" | head -n 1)
+          test -n "$RAW_APK"
+
+          "$BUILD_TOOLS/zipalign" -p -f 4 "$RAW_APK" aligned.apk
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks release.keystore \
+            --ks-key-alias "$KS_ALIAS" \
+            --ks-pass "pass:$KS_STORE_PASS" \
+            --key-pass "pass:$KS_KEY_PASS" \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --out "SNES-EX-1.0.${{ github.run_number }}.apk" \
+            aligned.apk
+
+          "$BUILD_TOOLS/apksigner" verify --verbose "SNES-EX-1.0.${{ github.run_number }}.apk"
+          rm -f release.keystore aligned.apk
+
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: SNES-EX-Build-${{ github.run_number }}
+          name: SNES-EX-1.0.${{ github.run_number }}-APK
           path: SNES-EX-1.0.${{ github.run_number }}.apk
