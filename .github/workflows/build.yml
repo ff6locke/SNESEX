@@ -101,7 +101,7 @@ jobs:
           gradle clean assembleDebug \
             -PVERSION_CODE="${BUILD_NUM}" \
             -PVERSION_NAME="${VERSION_NAME}" \
-            --stacktrace
+            --info
 
           APK_PATH="$(find . -path '*/build/outputs/apk/debug/*.apk' -type f | head -n 1)"
           if [ -z "$APK_PATH" ]; then
