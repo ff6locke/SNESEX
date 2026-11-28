@@ -52,7 +52,7 @@ jobs:
             "build-tools;34.0.0" \
             "ndk;26.3.11579264"
 
-      - name: Verify native core configuration & build release APK
+      - name: Verify native core configuration and build release APK
         run: |
           PROJECT_DIR="workdir/snesEX"
           if [ ! -d "$PROJECT_DIR" ]; then
@@ -60,40 +60,28 @@ jobs:
           fi
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-          # Bump versionCode and versionName
           sed -i "s/versionCode = [0-9]*/versionCode = ${GITHUB_RUN_NUMBER}/g" "$PROJECT_DIR/app/build.gradle.kts"
           sed -i "s/versionName = \"[^\"]*\"/versionName = \"1.0.${GITHUB_RUN_NUMBER}\"/g" "$PROJECT_DIR/app/build.gradle.kts"
 
-          # Ensure jniLibs legacy packaging is enabled for Android TV & mobile
           if ! grep -q "useLegacyPackaging" "$PROJECT_DIR/app/build.gradle.kts"; then
-            cat << 'EOF' >> "$PROJECT_DIR/app/build.gradle.kts"
-
-android {
-    packaging {
-        jniLibs {
-            useLegacyPackaging = true
-        }
-    }
-}
-EOF
+            printf '\nandroid {\n    packaging {\n        jniLibs {\n            useLegacyPackaging = true\n        }\n    }\n}\n' >> "$PROJECT_DIR/app/build.gradle.kts"
           fi
 
-          # Check for prebuilt libretro core or CMake native sources
           echo "=== Checking native core files ==="
-          find "$PROJECT_DIR" -maxdepth 6 \( -name "*.so" -o -name "CMakeLists.txt" -o -name "*.cpp" \)
+          find "$PROJECT_DIR" -maxdepth 6 \( -name "*.so" -o -name "CMakeLists.txt" -o -name "*.cpp" \) || true
 
           cd "$PROJECT_DIR"
           gradle assembleRelease --no-daemon
 
-      - name: Verify .so native libraries inside built APK
+      - name: Verify native libraries inside built APK
         run: |
           RAW_APK=$(find "${{ env.PROJECT_DIR }}/app/build/outputs/apk/release" -name "*.apk" | head -n 1)
           test -n "$RAW_APK"
           echo "=== Native libraries packaged in APK ==="
-          unzip -l "$RAW_APK" | grep "\.so$" || {
+          if ! unzip -l "$RAW_APK" | grep -E "\.so$"; then
             echo "ERROR: No .so native core libraries were packaged inside the APK!"
             exit 1
-          }
+          fi
 
       - name: Decode and verify signing keystore
         env:
