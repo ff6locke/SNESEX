@@ -64,7 +64,6 @@ jobs:
           mkdir -p "$PROJECT_DIR/app/src/main/jniLibs/armeabi-v7a"
           mkdir -p "$PROJECT_DIR/app/src/main/assets/cores"
 
-          # Fetch prebuilt Android libretro snes9x2010 cores from Libretro buildbot
           curl -fL "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/snes9x2010_libretro_android.so.zip" -o snes9x2010_arm64.zip
           unzip -o snes9x2010_arm64.zip -d "$PROJECT_DIR/app/src/main/jniLibs/arm64-v8a/"
           rm -f snes9x2010_arm64.zip
@@ -73,9 +72,9 @@ jobs:
           unzip -o snes9x2010_armv7.zip -d "$PROJECT_DIR/app/src/main/jniLibs/armeabi-v7a/"
           rm -f snes9x2010_armv7.zip
 
-          # Copy into assets/cores as fallback if the app extracts from assets
-          cp "$PROJECT_DIR/app/src/main/jniLibs/arm64-v8a/libsnes9x2010_libretro_android.so" "$PROJECT_DIR/app/src/main/assets/cores/" 2>/dev/null || \
-            cp "$PROJECT_DIR/app/src/main/jniLibs/arm64-v8a/snes9x2010_libretro_android.so" "$PROJECT_DIR/app/src/main/jniLibs/arm64-v8a/libsnes9x2010_libretro_android.so"
+          if [ -f "$PROJECT_DIR/app/src/main/jniLibs/arm64-v8a/snes9x2010_libretro_android.so" ] && [ ! -f "$PROJECT_DIR/app/src/main/jniLibs/arm64-v8a/libsnes9x2010_libretro_android.so" ]; then
+            mv "$PROJECT_DIR/app/src/main/jniLibs/arm64-v8a/snes9x2010_libretro_android.so" "$PROJECT_DIR/app/src/main/jniLibs/arm64-v8a/libsnes9x2010_libretro_android.so"
+          fi
 
           if [ -f "$PROJECT_DIR/app/src/main/jniLibs/armeabi-v7a/snes9x2010_libretro_android.so" ] && [ ! -f "$PROJECT_DIR/app/src/main/jniLibs/armeabi-v7a/libsnes9x2010_libretro_android.so" ]; then
             mv "$PROJECT_DIR/app/src/main/jniLibs/armeabi-v7a/snes9x2010_libretro_android.so" "$PROJECT_DIR/app/src/main/jniLibs/armeabi-v7a/libsnes9x2010_libretro_android.so"
