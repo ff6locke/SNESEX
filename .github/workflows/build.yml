@@ -31,10 +31,7 @@ jobs:
       - name: Set up Android SDK, NDK & CMake
         uses: android-actions/setup-android@v4
         with:
-          packages: |
-            platforms;android-34
-            ndk;26.3.11579264
-            cmake;3.22.1
+          packages: platforms;android-34 ndk;26.3.11579264 cmake;3.22.1
 
       - name: Download Snes9x2010 Libretro cores
         run: |
