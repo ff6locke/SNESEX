@@ -74,15 +74,15 @@ jobs:
             git commit -m "Add persistent snesex-release.keystore" || true
             git push
           fi
-          cp snesex-release.keystore "$HOME/.android/debug.keystore"
-          keytool -changealias -keystore "$HOME/.android/debug.keystore" \
-            -alias snesex -destalias androiddebugkey -storepass snesex123
-          keytool -storepasswd -keystore "$HOME/.android/debug.keystore" \
-            -storepass snesex123 -new android
-          keytool -keypasswd -keystore "$HOME/.android/debug.keystore" \
-            -alias androiddebugkey -storepass android -keypass snesex123 -new android
+          # Convert the repository keystore to the standard Android debug-key format (JKS).
+          rm -f "$HOME/.android/debug.keystore"
+          keytool -importkeystore -noprompt \
+            -srckeystore snesex-release.keystore -srcstoretype PKCS12 \
+            -srcstorepass snesex123 -srcalias snesex \
+            -destkeystore "$HOME/.android/debug.keystore" -deststoretype JKS \
+            -deststorepass android -destkeypass android -destalias androiddebugkey
           keytool -list -keystore "$HOME/.android/debug.keystore" \
-            -alias androiddebugkey -storepass android -keypass android
+            -storetype JKS -alias androiddebugkey -storepass android -keypass android
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
