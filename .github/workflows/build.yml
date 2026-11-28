@@ -52,7 +52,7 @@ jobs:
             "build-tools;34.0.0" \
             "ndk;26.3.11579264"
 
-      - name: Verify native core configuration and build release APK
+      - name: Fetch and bundle libsnes9x2010_libretro_android.so
         run: |
           PROJECT_DIR="workdir/snesEX"
           if [ ! -d "$PROJECT_DIR" ]; then
@@ -60,6 +60,33 @@ jobs:
           fi
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
+          mkdir -p "$PROJECT_DIR/app/src/main/jniLibs/arm64-v8a"
+          mkdir -p "$PROJECT_DIR/app/src/main/jniLibs/armeabi-v7a"
+          mkdir -p "$PROJECT_DIR/app/src/main/assets/cores"
+
+          # Fetch prebuilt Android libretro snes9x2010 cores from Libretro buildbot
+          curl -fL "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/snes9x2010_libretro_android.so.zip" -o snes9x2010_arm64.zip
+          unzip -o snes9x2010_arm64.zip -d "$PROJECT_DIR/app/src/main/jniLibs/arm64-v8a/"
+          rm -f snes9x2010_arm64.zip
+
+          curl -fL "https://buildbot.libretro.com/nightly/android/latest/armeabi-v7a/snes9x2010_libretro_android.so.zip" -o snes9x2010_armv7.zip
+          unzip -o snes9x2010_armv7.zip -d "$PROJECT_DIR/app/src/main/jniLibs/armeabi-v7a/"
+          rm -f snes9x2010_armv7.zip
+
+          # Copy into assets/cores as fallback if the app extracts from assets
+          cp "$PROJECT_DIR/app/src/main/jniLibs/arm64-v8a/libsnes9x2010_libretro_android.so" "$PROJECT_DIR/app/src/main/assets/cores/" 2>/dev/null || \
+            cp "$PROJECT_DIR/app/src/main/jniLibs/arm64-v8a/snes9x2010_libretro_android.so" "$PROJECT_DIR/app/src/main/jniLibs/arm64-v8a/libsnes9x2010_libretro_android.so"
+
+          if [ -f "$PROJECT_DIR/app/src/main/jniLibs/armeabi-v7a/snes9x2010_libretro_android.so" ] && [ ! -f "$PROJECT_DIR/app/src/main/jniLibs/armeabi-v7a/libsnes9x2010_libretro_android.so" ]; then
+            mv "$PROJECT_DIR/app/src/main/jniLibs/armeabi-v7a/snes9x2010_libretro_android.so" "$PROJECT_DIR/app/src/main/jniLibs/armeabi-v7a/libsnes9x2010_libretro_android.so"
+          fi
+
+          cp "$PROJECT_DIR/app/src/main/jniLibs/arm64-v8a/libsnes9x2010_libretro_android.so" "$PROJECT_DIR/app/src/main/assets/cores/libsnes9x2010_libretro_android.so"
+          ls -lh "$PROJECT_DIR/app/src/main/jniLibs/arm64-v8a/" "$PROJECT_DIR/app/src/main/jniLibs/armeabi-v7a/"
+
+      - name: Bump version and build release APK
+        run: |
+          PROJECT_DIR="${{ env.PROJECT_DIR }}"
           sed -i "s/versionCode = [0-9]*/versionCode = ${GITHUB_RUN_NUMBER}/g" "$PROJECT_DIR/app/build.gradle.kts"
           sed -i "s/versionName = \"[^\"]*\"/versionName = \"1.0.${GITHUB_RUN_NUMBER}\"/g" "$PROJECT_DIR/app/build.gradle.kts"
 
@@ -67,21 +94,15 @@ jobs:
             printf '\nandroid {\n    packaging {\n        jniLibs {\n            useLegacyPackaging = true\n        }\n    }\n}\n' >> "$PROJECT_DIR/app/build.gradle.kts"
           fi
 
-          echo "=== Checking native core files ==="
-          find "$PROJECT_DIR" -maxdepth 6 \( -name "*.so" -o -name "CMakeLists.txt" -o -name "*.cpp" \) || true
-
           cd "$PROJECT_DIR"
           gradle assembleRelease --no-daemon
 
-      - name: Verify native libraries inside built APK
+      - name: Verify libsnes9x2010_libretro_android.so inside APK
         run: |
           RAW_APK=$(find "${{ env.PROJECT_DIR }}/app/build/outputs/apk/release" -name "*.apk" | head -n 1)
           test -n "$RAW_APK"
-          echo "=== Native libraries packaged in APK ==="
-          if ! unzip -l "$RAW_APK" | grep -E "\.so$"; then
-            echo "ERROR: No .so native core libraries were packaged inside the APK!"
-            exit 1
-          fi
+          echo "=== Verifying bundled SNES9x 2010 core in APK ==="
+          unzip -l "$RAW_APK" | grep "libsnes9x2010_libretro_android.so"
 
       - name: Decode and verify signing keystore
         env:
